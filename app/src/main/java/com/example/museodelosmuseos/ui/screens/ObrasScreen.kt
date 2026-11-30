@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -113,6 +114,7 @@ fun ObrasScreen(viewModel: ObrasViewModel, onVolver: () -> Unit) {
             estado.error != null -> MensajeError(estado.error!!, onReintentar = viewModel::cargar)
             estado.obras.isEmpty() -> SinResultados()
             else -> LazyColumn(
+                modifier = Modifier.testTag("listaObras"), // etiqueta para las pruebas de interfaz
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -125,6 +127,7 @@ fun ObrasScreen(viewModel: ObrasViewModel, onVolver: () -> Unit) {
 @Composable
 private fun TarjetaObra(obra: Obra) {
     Card(
+        modifier = Modifier.testTag("obra_${obra.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Blanco),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
@@ -169,7 +172,7 @@ private fun TarjetaObra(obra: Obra) {
 
 @Composable
 private fun Cargando() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().testTag("cargando"), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Dorado)
             Spacer(Modifier.height(12.dp))
@@ -180,7 +183,7 @@ private fun Cargando() {
 
 @Composable
 private fun MensajeError(mensaje: String, onReintentar: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(32.dp).testTag("error"), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Filled.CloudOff, null, tint = AzulOscuro.copy(alpha = 0.5f), modifier = Modifier.size(64.dp))
             Spacer(Modifier.height(12.dp))
@@ -188,7 +191,8 @@ private fun MensajeError(mensaje: String, onReintentar: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onReintentar,
-                colors = ButtonDefaults.buttonColors(containerColor = Dorado, contentColor = AzulOscuro)
+                colors = ButtonDefaults.buttonColors(containerColor = Dorado, contentColor = AzulOscuro),
+                modifier = Modifier.testTag("botonReintentar")
             ) {
                 Text("Reintentar")
             }
@@ -198,7 +202,7 @@ private fun MensajeError(mensaje: String, onReintentar: () -> Unit) {
 
 @Composable
 private fun SinResultados() {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(32.dp).testTag("sinResultados"), contentAlignment = Alignment.Center) {
         Text(
             "No se encontraron obras. Prueba con otra búsqueda.",
             color = AzulOscuro, textAlign = TextAlign.Center

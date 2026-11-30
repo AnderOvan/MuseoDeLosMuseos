@@ -35,6 +35,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.delay
+import com.example.museodelosmuseos.model.Obra
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +50,8 @@ import java.io.IOException
 
 // Pruebas de los ViewModels: se valida cómo cambia el StateFlow (datos, carga y error)
 // cuando el servidor responde bien o falla. La red se simula con MockK.
+// Como Dispatchers.Main es un StandardTestDispatcher, después de cada acción se llama
+// a advanceUntilIdle() para que terminen las corrutinas antes de revisar el estado.
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewModelTest {
 
@@ -53,7 +59,57 @@ class ViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    // ---------- ObrasViewModel (API externa) ----------
+    // ---------- ObrasViewModel con repositorio simulado (como en clase) ----------
+
+    private val obrasDePrueba = listOf(
+        Obra(1, "Water Lilies", "Claude Monet", "1906", null),
+        Obra(2, "The Bedroom", "Vincent van Gogh", "1889", null)
+    )
+
+    @Test
+    fun obras_repositorioSimulado_cargaDatosSinErrorYTerminaLaCarga() = runTest {
+        val repo = mockk<ObrasRepository>()
+        coEvery { repo.obtenerObras(any()) } returns obrasDePrueba
+
+        val vm = ObrasViewModel(repo)
+        advanceUntilIdle()
+
+        val estado = vm.uiState.value
+        assertFalse(estado.isLoading)              // la carga terminó
+        assertEquals(obrasDePrueba, estado.obras)  // llegaron los datos
+        assertNull(estado.error)                   // sin error
+        coVerify(exactly = 1) { repo.obtenerObras("") }
+    }
+
+    @Test
+    fun obras_mientrasEsperaAlServidor_isLoadingEsVerdadero() = runTest {
+        val repo = mockk<ObrasRepository>()
+        // Latencia de red simulada: el tiempo es virtual, el test no espera de verdad
+        coEvery { repo.obtenerObras(any()) } coAnswers { delay(2_000); obrasDePrueba }
+
+        val vm = ObrasViewModel(repo)
+        runCurrent() // arranca la carga, pero el "servidor" todavía no responde
+
+        assertTrue(vm.uiState.value.isLoading)
+
+        advanceUntilIdle() // pasan los 2 segundos virtuales
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals(2, vm.uiState.value.obras.size)
+    }
+
+    @Test
+    fun obras_repositorioSimuladoFalla_muestraMensajeDeError() = runTest {
+        val repo = mockk<ObrasRepository>()
+        coEvery { repo.obtenerObras(any()) } throws IOException()
+
+        val vm = ObrasViewModel(repo)
+        advanceUntilIdle()
+
+        assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", vm.uiState.value.error)
+        assertFalse(vm.uiState.value.isLoading)
+    }
+
+    // ---------- ObrasViewModel (API externa simulada con MockK) ----------
 
     @Test
     fun obras_respuestaExitosa_muestraLasObrasYTerminaLaCarga() = runTest {
@@ -64,6 +120,7 @@ class ViewModelTest {
         )
 
         val vm = ObrasViewModel(ObrasRepository(api)) // init carga las obras
+        advanceUntilIdle()
 
         val estado = vm.uiState.value
         assertEquals(2, estado.obras.size)
@@ -77,6 +134,7 @@ class ViewModelTest {
         coEvery { api.listarObras(any(), any()) } throws IOException()
 
         val vm = ObrasViewModel(ObrasRepository(api))
+        advanceUntilIdle()
 
         val estado = vm.uiState.value
         assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", estado.error)
@@ -92,9 +150,11 @@ class ViewModelTest {
             ObraDto(3, "Cat", "Anónimo", "1900", null)
         )
         val vm = ObrasViewModel(ObrasRepository(api))
+        advanceUntilIdle()
 
         vm.cambiarBusqueda("cat")
         vm.cargar()
+        advanceUntilIdle()
 
         assertEquals("Cat", vm.uiState.value.obras.single().titulo)
         assertNull(vm.uiState.value.error)
@@ -118,11 +178,13 @@ class ViewModelTest {
         )
 
         val vm = MapaViewModel(MuseoRepositoryRemoto(api))
+        advanceUntilIdle()
 
         assertEquals(listOf("CERCA", "LEJOS"), vm.uiState.value.todos.map { it.museo.id })
         assertFalse(vm.uiState.value.cargando)
 
         vm.filtrarPorPais("México")
+        advanceUntilIdle()
         assertEquals(listOf("LEJOS"), vm.uiState.value.visibles.map { it.museo.id })
     }
 
@@ -132,6 +194,7 @@ class ViewModelTest {
         coEvery { api.listar() } throws errorHttp(503)
 
         val vm = MapaViewModel(MuseoRepositoryRemoto(api))
+        advanceUntilIdle()
 
         assertEquals("El servidor respondió con un error (503).", vm.uiState.value.error)
         assertTrue(vm.uiState.value.todos.isEmpty())
@@ -149,6 +212,7 @@ class ViewModelTest {
         val vm = CatalogoViewModel(local, ProductoRepositoryRemoto(local, api))
         // El uiState solo se calcula mientras alguien lo observa (como la pantalla)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
 
         assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", vm.uiState.value.error)
     }
@@ -162,6 +226,7 @@ class ViewModelTest {
 
         val vm = CatalogoViewModel(local, ProductoRepositoryRemoto(local, api))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
 
         assertNull(vm.uiState.value.error)
         coVerify { local.reemplazarCatalogo(match { it.single().id == "L001" }) }
@@ -180,6 +245,7 @@ class ViewModelTest {
 
         val vm = HistorialViewModel(local, PedidoRepositoryRemoto(api))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
 
         assertEquals(2, vm.uiState.value.totalPedidos)
         assertTrue(vm.uiState.value.esAdmin)
@@ -196,6 +262,7 @@ class ViewModelTest {
         coEvery { api.listar(5) } returns listOf(pedido(1))
 
         HistorialViewModel(local, PedidoRepositoryRemoto(api))
+        advanceUntilIdle()
 
         coVerify { api.listar(5) }
     }
@@ -212,9 +279,11 @@ class ViewModelTest {
 
         val vm = HistorialViewModel(local, PedidoRepositoryRemoto(api))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
         val elPedido = vm.uiState.value.pedidos.single()
 
         vm.cambiarEstado(elPedido, EstadoPedido.ENVIADO)
+        advanceUntilIdle()
 
         coVerify { api.cambiarEstado(7, any()) }
         coVerify { local.avisarCambioEstado(elPedido, EstadoPedido.ENVIADO) }
@@ -232,8 +301,10 @@ class ViewModelTest {
 
         val vm = HistorialViewModel(local, PedidoRepositoryRemoto(api))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
 
         vm.eliminar(vm.uiState.value.pedidos.single())
+        advanceUntilIdle()
 
         assertEquals("El servidor respondió con un error (404).", vm.uiState.value.error)
     }
@@ -253,8 +324,10 @@ class ViewModelTest {
         val local = localConCatalogo()
         val api = mockk<ProductoApiService>(relaxed = true)
         val vm = FormularioProductoViewModel(null, local, ProductoRepositoryRemoto(local, api))
+        advanceUntilIdle()
 
         vm.guardar() // todo vacío
+        advanceUntilIdle()
 
         val errores = vm.uiState.value.errores
         assertTrue(CampoProducto.ID in errores)
@@ -269,6 +342,7 @@ class ViewModelTest {
         coEvery { api.crear(any()) } returns producto("L004")
         coEvery { api.listar() } returns listOf(producto("L001"), producto("L004"))
         val vm = FormularioProductoViewModel(null, local, ProductoRepositoryRemoto(local, api))
+        advanceUntilIdle()
 
         vm.onId("l004")
         vm.onTitulo("Guía de Museos de Perú")
@@ -276,6 +350,7 @@ class ViewModelTest {
         vm.onPrecio("25,5")
         vm.onStock("8")
         vm.guardar()
+        advanceUntilIdle()
 
         assertTrue(vm.uiState.value.terminado)
         coVerify { api.crear(match { it.id == "L004" && it.precio == 25.5 && it.stock == 8 }) }
@@ -287,11 +362,13 @@ class ViewModelTest {
         val api = mockk<ProductoApiService>()
         coEvery { api.eliminar("L001") } throws IOException()
         val vm = FormularioProductoViewModel("L001", local, ProductoRepositoryRemoto(local, api))
+        advanceUntilIdle()
 
         assertFalse(vm.uiState.value.esNuevo)
         assertEquals("Producto L001", vm.uiState.value.titulo) // se llenó desde la caché
 
         vm.eliminar()
+        advanceUntilIdle()
 
         assertFalse(vm.uiState.value.terminado)
         assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", vm.uiState.value.error)

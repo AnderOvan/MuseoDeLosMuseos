@@ -13,6 +13,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import com.example.museodelosmuseos.model.Rol
@@ -53,6 +55,7 @@ fun BarraNavegacion(rutaActual: String, onNavegar: (String) -> Unit) {
         DESTINOS.filter { rol in it.roles }.forEach { destino ->
             val activo = destino.ruta == rutaActual
             NavigationBarItem(
+                modifier = Modifier.testTag("pestana_${destino.ruta}"), // etiqueta para las pruebas
                 selected = activo,
                 onClick = { if (!activo) onNavegar(destino.ruta) },
                 icon = { Icon(destino.icono, destino.titulo) },
