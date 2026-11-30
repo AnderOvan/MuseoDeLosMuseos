@@ -28,11 +28,6 @@ android {
         release {
             optimization {
                 enable = true
-                release {
-                    optimization {
-                        enable = true
-                    }
-                }
             }
         }
     }

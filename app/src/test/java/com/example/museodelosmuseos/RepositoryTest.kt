@@ -206,4 +206,39 @@ class RepositoryTest {
 
         assertTrue(PedidoRepositoryRemoto(api).eliminar(3).isSuccess)
     }
+
+    // ---------- Reintentos automáticos (llamadaSegura) ----------
+
+    @Test
+    fun reintentos_fallaUnaVezLaRed_alSegundoIntentoResponde() = runTest {
+        val api = mockk<MuseoApiService>()
+        coEvery { api.listar() } throws IOException("sin red") andThen listOf(museo("MU01"))
+
+        val resultado = MuseoRepositoryRemoto(api).obtenerMuseos()
+
+        assertTrue(resultado.isSuccess)
+        coVerify(exactly = 2) { api.listar() } // falló 1 vez y el reintento funcionó
+    }
+
+    @Test
+    fun reintentos_sinRedSiempre_intenta3VecesYDevuelveFallo() = runTest {
+        val api = mockk<MuseoApiService>()
+        coEvery { api.listar() } throws IOException("sin red")
+
+        val resultado = MuseoRepositoryRemoto(api).obtenerMuseos()
+
+        assertTrue(resultado.exceptionOrNull() is IOException)
+        coVerify(exactly = 3) { api.listar() } // 1 intento + 2 reintentos
+    }
+
+    @Test
+    fun reintentos_errorDelServidor_noSeReintenta() = runTest {
+        val api = mockk<MuseoApiService>()
+        coEvery { api.listar() } throws errorHttp(500)
+
+        val resultado = MuseoRepositoryRemoto(api).obtenerMuseos()
+
+        assertTrue(resultado.exceptionOrNull() is HttpException)
+        coVerify(exactly = 1) { api.listar() } // el servidor respondió: no tiene sentido repetir
+    }
 }
