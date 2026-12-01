@@ -1,0 +1,39 @@
+# API Gateway: la app Android solo conoce este puerto (http://localhost:8080/)
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            # lb://<nombre> = Eureka entrega la direccion del microservicio con ese nombre
+            - id: ms-usuarios
+              uri: lb://ms-usuarios
+              predicates:
+                - Path=/api/usuarios/**,/api/auth/**
+            - id: ms-museos
+              uri: lb://ms-museos
+              predicates:
+                - Path=/api/museos/**
+            - id: ms-productos
+              uri: lb://ms-productos
+              predicates:
+                - Path=/api/productos/**
+            - id: ms-pedidos
+              uri: lb://ms-pedidos
+              predicates:
+                - Path=/api/pedidos/**,/api/notificaciones/**
+
+eureka:
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    registry-fetch-interval-seconds: 5
+    service-url:
+      defaultZone: http://localhost:8761/eureka
+  instance:
+    prefer-ip-address: true

@@ -16,3 +16,8 @@
 # Gson los lee por nombre y el APK firmado fallaría al leer el JSON.
 -keep class com.example.museodelosmuseos.network.** { *; }
 -keepattributes Signature, *Annotation*, InnerClasses, EnclosingMethod
+
+# ML Kit (lector de códigos QR): R8 no debe eliminar ni optimizar sus clases internas
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-dontwarn com.google.mlkit.**

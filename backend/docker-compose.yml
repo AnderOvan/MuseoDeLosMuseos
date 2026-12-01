@@ -1,0 +1,142 @@
+# ======================================================================
+#  Museo de los Museos - backend con microservicios en Docker
+#  Encender:  docker compose up -d --build     (o docker-up.bat)
+#  Apagar:    docker compose down
+#  La app Android sigue usando http://localhost:8080 (api-gateway)
+# ======================================================================
+
+# Variables comunes de los microservicios: dentro de Docker no existe "localhost",
+# cada contenedor se llama por su nombre (postgres-museo, eureka)
+x-microservicio: &microservicio
+  restart: on-failure
+  networks: [museo-net]
+  depends_on:
+    postgres-museo:
+      condition: service_healthy
+    eureka:
+      condition: service_healthy
+
+services:
+
+  # ---------- Base de datos (una base por microservicio) ----------
+  postgres-museo:
+    image: postgres:16
+    container_name: postgres-museo
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "123"
+    ports:
+      - "5434:5432"            # 5434 en el PC para no chocar con otro Postgres en 5433
+    volumes:
+      - ./docker-init:/docker-entrypoint-initdb.d
+      - museo-datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    networks: [museo-net]
+
+  # ---------- Registro de servicios ----------
+  eureka:
+    build: ./eureka
+    container_name: eureka
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+    ports:
+      - "8761:8761"            # panel: http://localhost:8761
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8761' || exit 1"]
+      interval: 5s
+      retries: 30
+    networks: [museo-net]
+
+  # ---------- Microservicios ----------
+  ms-usuarios:
+    <<: *microservicio
+    build: ./ms-usuarios
+    container_name: ms-usuarios
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9001' || exit 1"]
+      interval: 5s
+      start_period: 20s
+      retries: 30
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-museo:5432/usuarios
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+
+  ms-museos:
+    <<: *microservicio
+    build: ./ms-museos
+    container_name: ms-museos
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9002' || exit 1"]
+      interval: 5s
+      start_period: 20s
+      retries: 30
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-museo:5432/museos
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+
+  ms-productos:
+    <<: *microservicio
+    build: ./ms-productos
+    container_name: ms-productos
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9003' || exit 1"]
+      interval: 5s
+      start_period: 20s
+      retries: 30
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-museo:5432/productos
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+
+  ms-pedidos:
+    <<: *microservicio
+    build: ./ms-pedidos
+    container_name: ms-pedidos
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9004' || exit 1"]
+      interval: 5s
+      start_period: 20s
+      retries: 30
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-museo:5432/pedidos
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+
+  # ---------- Punto de entrada de la app ----------
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    restart: on-failure
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+    ports:
+      - "8080:8080"            # la app Android entra por aqui (adb reverse tcp:8080)
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8080' || exit 1"]
+      interval: 5s
+      start_period: 20s
+      retries: 30
+    depends_on:
+      eureka:
+        condition: service_healthy
+      ms-usuarios:
+        condition: service_healthy
+      ms-museos:
+        condition: service_healthy
+      ms-productos:
+        condition: service_healthy
+      ms-pedidos:
+        condition: service_healthy
+    networks: [museo-net]
+
+networks:
+  museo-net:
+
+volumes:
+  museo-datos:                 # los datos de Postgres sobreviven a "docker compose down"

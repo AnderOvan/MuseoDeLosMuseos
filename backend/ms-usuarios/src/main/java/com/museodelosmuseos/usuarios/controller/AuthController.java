@@ -1,0 +1,30 @@
+package com.museodelosmuseos.usuarios.controller;
+
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.museodelosmuseos.usuarios.dto.LoginRequest;
+import com.museodelosmuseos.usuarios.dto.UsuarioResponse;
+import com.museodelosmuseos.usuarios.service.UsuarioService;
+
+import jakarta.validation.Valid;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private final UsuarioService service;
+
+    public AuthController(UsuarioService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/login")
+    public UsuarioResponse login(@Valid @RequestBody LoginRequest req) {
+        return service.login(req);
+    }
+}
+
+
